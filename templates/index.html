@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ভিডিও লিংক জমা ও সংরক্ষণ</title>
+  <style>
+    body { font-family: sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 20px; }
+    .container { max-width: 720px; margin: auto; }
+    .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    h1 { font-size: 1.35rem; margin: 0; }
+    .admin-link { font-size: 0.85rem; color: #93c5fd; text-decoration: none; border: 1px solid #334155; padding: 6px 10px; border-radius: 6px; }
+    form { display: flex; flex-direction: column; gap: 10px; margin-bottom: 22px; background: #1e293b; padding: 14px; border-radius: 10px; border: 1px solid #334155; }
+    input { padding: 12px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; }
+    button { padding: 12px 18px; border: none; border-radius: 8px; background: #2563eb; color: #fff; font-weight: bold; cursor: pointer; }
+    .msg-ok { background: #14532d; padding: 12px 14px; border-radius: 8px; margin-bottom: 16px; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+    .title { font-weight: bold; margin-bottom: 6px; }
+    .meta { font-size: 0.85rem; color: #94a3b8; margin-bottom: 8px; }
+    a { color: #60a5fa; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="top-bar">
+      <h1>📥 ভিডিও লিংক সাবমিট ও তালিকা</h1>
+      <a class="admin-link" href="/admin">অ্যাডমিন প্যানেল</a>
+    </div>
+
+    {% if success %}<div class="msg-ok">{{ success }}</div>{% endif %}
+
+    <form action="/submit" method="post">
+      <input type="url" name="link" placeholder="ফেসবুক বা ইউটিউব ভিডিও লিংক পেস্ট করুন..." required />
+      <input type="text" name="note" placeholder="ঐচ্ছিক নোট (যেমন: কোনো টপিক বা মন্তব্য)" />
+      <button type="submit">অনুমোদনের জন্য লিংক পাঠান</button>
+    </form>
+
+    <h2>✅ অনুমোদিত ও সংরক্ষিত ভিডিও তালিকা</h2>
+    {% for item in videos %}
+      <div class="card">
+        <div class="title">{{ item.title }}</div>
+        <div class="meta">সংরক্ষিত: {{ item.saved_at }}</div>
+        <div>মূল লিংক: <a href="{{ item.url }}" target="_blank">{{ item.url }}</a></div>
+      </div>
+    {% else %}
+      <p>এখনো কোনো অনুমোদিত ভিডিও সংরক্ষিত হয়নি।</p>
+    {% endfor %}
+  </div>
+</body>
+</html>
