@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>অ্যাডমিন অনুমোদন প্যানেল</title>
+  <style>
+    body { font-family: sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 20px; }
+    .container { max-width: 760px; margin: auto; }
+    input { padding: 10px; border-radius: 8px; border: 1px solid #475569; background: #1e293b; color: #fff; }
+    button { padding: 9px 14px; border: none; border-radius: 7px; font-weight: bold; cursor: pointer; color: #fff; }
+    .btn-blue { background: #2563eb; }
+    .btn-green { background: #16a34a; }
+    .btn-red { background: #dc2626; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+    .actions { display: flex; gap: 8px; margin-top: 10px; }
+    .meta { font-size: 0.85rem; color: #94a3b8; margin-top: 4px; }
+    a { color: #60a5fa; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🔐 অ্যাডমিন অনুমোদন প্যানেল</h1>
+    <p><a href="/">← মূল ওয়েবসাইটে ফিরে যান</a></p>
+
+    {% if not authorized %}
+      <form method="get" action="/admin">
+        <input type="password" name="password" placeholder="অ্যাডমিন পাসওয়ার্ড দিন" required />
+        <button class="btn-blue" type="submit">লগইন</button>
+      </form>
+    {% else %}
+      <h2>⏳ অনুমোদনের অপেক্ষায় থাকা লিংক ({{ pending|length }})</h2>
+      {% for item in pending %}
+        <div class="card">
+          <div><strong>লিংক:</strong> <a href="{{ item.url }}" target="_blank">{{ item.url }}</a></div>
+          {% if item.note %}<div><strong>নোট:</strong> {{ item.note }}</div>{% endif %}
+          <div class="meta">জমা দেওয়া হয়েছে: {{ item.submitted_at }}</div>
+          <div class="actions">
+            <form method="post" action="/admin/approve">
+              <input type="hidden" name="item_id" value="{{ item.id }}" />
+              <input type="hidden" name="password" value="{{ password }}" />
+              <button class="btn-green" type="submit">Approve & Save</button>
+            </form>
+            <form method="post" action="/admin/reject">
+              <input type="hidden" name="item_id" value="{{ item.id }}" />
+              <input type="hidden" name="password" value="{{ password }}" />
+              <button class="btn-red" type="submit">Delete</button>
+            </form>
+          </div>
+        </div>
+      {% else %}
+        <p>কোনো পেন্ডিং লিংক নেই।</p>
+      {% endfor %}
+
+      <h2>✅ ইতিমধ্যে সংরক্ষিত তালিকা ({{ approved|length }})</h2>
+      {% for item in approved %}
+        <div class="card">
+          <div><strong>{{ item.title }}</strong></div>
+          <div class="meta">সংরক্ষিত: {{ item.saved_at }}</div>
+          <div><a href="{{ item.url }}" target="_blank">{{ item.url }}</a></div>
+        </div>
+      {% endfor %}
+    {% endif %}
+  </div>
+</body>
+</html>
