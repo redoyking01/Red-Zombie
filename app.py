@@ -12,6 +12,9 @@ app = FastAPI()
 templates = Jinja2Templates(directory="templates")
 
 DB_FILE = "videos.json"
+MEDIA_DIR = "/tmp/videos"
+os.makedirs(MEDIA_DIR, exist_ok=True)
+
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 CHANNEL_ID = os.getenv("CHANNEL_ID", "").strip()
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin123").strip()
@@ -42,6 +45,17 @@ def load_data():
 def save_data(data):
     with open(DB_FILE, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
+
+
+def cleanup_temp_files(prefix: str):
+    for fname in os.listdir(MEDIA_DIR):
+        if fname.startswith(prefix):
+            fpath = os.path.join(MEDIA_DIR, fname)
+            try:
+                if os.path.exists(fpath):
+                    os.remove(fpath)
+            except Exception as e:
+                print(f"CLEANUP ERROR ({fpath}): {e}")
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -126,10 +140,11 @@ async def _handle_approve(item_id: str, password: str):
         item = pending.pop(target_index)
         url = item.get("url", "")
         note = item.get("note", "")
+        vid_id = uuid.uuid4().hex[:10]
 
         ydl_opts = {
             "format": "best[ext=mp4]/best",
-            "outtmpl": "/tmp/video.%(ext)s",
+            "outtmpl": os.path.join(MEDIA_DIR, f"{vid_id}.%(ext)s"),
             "noplaylist": True,
             "quiet": True,
         }
@@ -140,22 +155,36 @@ async def _handle_approve(item_id: str, password: str):
                 info = ydl.extract_info(url, download=True)
                 file_path = ydl.prepare_filename(info)
                 title = info.get("title") or title
-        except Exception:
+            print(f"YTDLP SUCCESS: {file_path} | title={title}")
+        except Exception as e:
+            print(f"YTDLP ERROR: {e}")
             file_path = None
 
-        if BOT_TOKEN and CHANNEL_ID and file_path and os.path.exists(file_path):
-            caption = title if not note else f"{title}\n📝 {note}"
-            try:
-                with open(file_path, "rb") as vid:
-                    requests.post(
-                        f"https://api.telegram.org/bot{BOT_TOKEN}/sendVideo",
-                        data={"chat_id": CHANNEL_ID, "caption": caption[:1000]},
-                        files={"video": vid},
-                        timeout=180,
-                    )
-            finally:
-                if os.path.exists(file_path):
-                    os.remove(file_path)
+        try:
+            if file_path and os.path.exists(file_path):
+                if BOT_TOKEN and CHANNEL_ID:
+                    caption_lines = [f"🎬 {title}"]
+                    if note:
+                        caption_lines.append(f"📝 {note}")
+                    if url:
+                        caption_lines.append(f"🔗 {url}")
+                    caption = "\n".join(caption_lines)[:1000]
+
+                    try:
+                        with open(file_path, "rb") as vid:
+                            resp = requests.post(
+                                f"https://api.telegram.org/bot{BOT_TOKEN}/sendVideo",
+                                data={"chat_id": CHANNEL_ID, "caption": caption},
+                                files={"video": vid},
+                                timeout=180,
+                            )
+                        print(f"TG STATUS: {resp.status_code} | {resp.text}")
+                    except Exception as e:
+                        print(f"TG ERROR: {e}")
+                else:
+                    print("TG SKIPPED: BOT_TOKEN or CHANNEL_ID missing")
+        finally:
+            cleanup_temp_files(vid_id)
 
         data.setdefault("approved", []).append({
             "url": url,
