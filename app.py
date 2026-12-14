@@ -1,6 +1,7 @@
 from datetime import datetime
 import json
 import os
+import uuid
 import requests
 import yt_dlp
 from fastapi import FastAPI, Form, Request
@@ -26,6 +27,15 @@ def load_data():
             return {"pending": [], "approved": []}
     data.setdefault("pending", [])
     data.setdefault("approved", [])
+
+    changed = False
+    for item in data["pending"]:
+        if isinstance(item, dict) and not item.get("id"):
+            item["id"] = str(uuid.uuid4())
+            changed = True
+    if changed:
+        save_data(data)
+
     return data
 
 
@@ -59,6 +69,7 @@ async def submit_link(
     if clean_link:
         data = load_data()
         data["pending"].append({
+            "id": str(uuid.uuid4()),
             "url": clean_link,
             "note": clean_note,
             "submitted_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
@@ -71,39 +82,48 @@ async def submit_link(
 async def admin_page(request: Request, password: str = ""):
     if not password and request.method == "POST":
         form = await request.form()
-        for val in form.values():
-            if isinstance(val, str) and val.strip():
-                password = val.strip()
-                break
+        password = str(form.get("password") or "")
     password = password.strip()
-    if password != ADMIN_PASSWORD:
+
+    if not password or password != ADMIN_PASSWORD:
         return templates.TemplateResponse(
             request=request,
             name="admin.html",
-            context={"authenticated": False, "pending": [], "password": ""},
+            context={
+                "authorized": False,
+                "pending": [],
+                "approved": [],
+                "password": "",
+            },
         )
+
     data = load_data()
     return templates.TemplateResponse(
         request=request,
         name="admin.html",
         context={
-            "authenticated": True,
+            "authorized": True,
             "pending": data.get("pending", []),
+            "approved": data.get("approved", []),
             "password": password,
         },
     )
 
 
-@app.post("/approve")
-async def approve_video(index: int = Form(...), password: str = Form(...)):
+async def _handle_approve(item_id: str, password: str):
     password = password.strip()
     if password != ADMIN_PASSWORD:
         return RedirectResponse(url="/admin", status_code=303)
 
     data = load_data()
     pending = data.get("pending", [])
-    if 0 <= index < len(pending):
-        item = pending.pop(index)
+    target_index = next(
+        (i for i, item in enumerate(pending) if str(item.get("id")) == str(item_id)),
+        -1,
+    )
+
+    if target_index != -1:
+        item = pending.pop(target_index)
         url = item.get("url", "")
         note = item.get("note", "")
 
@@ -148,16 +168,38 @@ async def approve_video(index: int = Form(...), password: str = Form(...)):
     return RedirectResponse(url=f"/admin?password={password}", status_code=303)
 
 
-@app.post("/reject")
-async def reject_video(index: int = Form(...), password: str = Form(...)):
+async def _handle_reject(item_id: str, password: str):
     password = password.strip()
     if password != ADMIN_PASSWORD:
         return RedirectResponse(url="/admin", status_code=303)
 
     data = load_data()
     pending = data.get("pending", [])
-    if 0 <= index < len(pending):
-        pending.pop(index)
+    new_pending = [
+        item for item in pending if str(item.get("id")) != str(item_id)
+    ]
+    if len(new_pending) != len(pending):
+        data["pending"] = new_pending
         save_data(data)
 
     return RedirectResponse(url=f"/admin?password={password}", status_code=303)
+
+
+@app.post("/admin/approve")
+async def admin_approve(item_id: str = Form(...), password: str = Form(...)):
+    return await _handle_approve(item_id, password)
+
+
+@app.post("/approve")
+async def approve_alias(item_id: str = Form(...), password: str = Form(...)):
+    return await _handle_approve(item_id, password)
+
+
+@app.post("/admin/reject")
+async def admin_reject(item_id: str = Form(...), password: str = Form(...)):
+    return await _handle_reject(item_id, password)
+
+
+@app.post("/reject")
+async def reject_alias(item_id: str = Form(...), password: str = Form(...)):
+    return await _handle_reject(item_id, password)
