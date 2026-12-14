@@ -11,9 +11,9 @@ app = FastAPI()
 templates = Jinja2Templates(directory="templates")
 
 DB_FILE = "videos.json"
-BOT_TOKEN = os.getenv("BOT_TOKEN", "")
-CHANNEL_ID = os.getenv("CHANNEL_ID", "")
-ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin123")
+BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+CHANNEL_ID = os.getenv("CHANNEL_ID", "").strip()
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin123").strip()
 
 
 def load_data():
@@ -67,8 +67,15 @@ async def submit_link(
     return RedirectResponse(url="/?submitted=1", status_code=303)
 
 
-@app.get("/admin", response_class=HTMLResponse)
+@app.api_route("/admin", methods=["GET", "POST"], response_class=HTMLResponse)
 async def admin_page(request: Request, password: str = ""):
+    if not password and request.method == "POST":
+        form = await request.form()
+        for val in form.values():
+            if isinstance(val, str) and val.strip():
+                password = val.strip()
+                break
+    password = password.strip()
     if password != ADMIN_PASSWORD:
         return templates.TemplateResponse(
             request=request,
@@ -89,6 +96,7 @@ async def admin_page(request: Request, password: str = ""):
 
 @app.post("/approve")
 async def approve_video(index: int = Form(...), password: str = Form(...)):
+    password = password.strip()
     if password != ADMIN_PASSWORD:
         return RedirectResponse(url="/admin", status_code=303)
 
@@ -117,14 +125,17 @@ async def approve_video(index: int = Form(...), password: str = Form(...)):
 
         if BOT_TOKEN and CHANNEL_ID and file_path and os.path.exists(file_path):
             caption = title if not note else f"{title}\n📝 {note}"
-            with open(file_path, "rb") as vid:
-                requests.post(
-                    f"https://api.telegram.org/bot{BOT_TOKEN}/sendVideo",
-                    data={"chat_id": CHANNEL_ID, "caption": caption[:1000]},
-                    files={"video": vid},
-                    timeout=180,
-                )
-            os.remove(file_path)
+            try:
+                with open(file_path, "rb") as vid:
+                    requests.post(
+                        f"https://api.telegram.org/bot{BOT_TOKEN}/sendVideo",
+                        data={"chat_id": CHANNEL_ID, "caption": caption[:1000]},
+                        files={"video": vid},
+                        timeout=180,
+                    )
+            finally:
+                if os.path.exists(file_path):
+                    os.remove(file_path)
 
         data.setdefault("approved", []).append({
             "url": url,
@@ -139,6 +150,7 @@ async def approve_video(index: int = Form(...), password: str = Form(...)):
 
 @app.post("/reject")
 async def reject_video(index: int = Form(...), password: str = Form(...)):
+    password = password.strip()
     if password != ADMIN_PASSWORD:
         return RedirectResponse(url="/admin", status_code=303)
 
