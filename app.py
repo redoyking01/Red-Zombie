@@ -1,3 +1,4 @@
+from datetime import datetime
 import json
 import os
 import requests
@@ -9,42 +10,61 @@ from fastapi.templating import Jinja2Templates
 app = FastAPI()
 templates = Jinja2Templates(directory="templates")
 
+DB_FILE = "videos.json"
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
 CHANNEL_ID = os.getenv("CHANNEL_ID", "")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin123")
-DATA_FILE = "videos.json"
 
 
 def load_data():
-    if not os.path.exists(DATA_FILE):
+    if not os.path.exists(DB_FILE):
         return {"pending": [], "approved": []}
-    with open(DATA_FILE, "r", encoding="utf-8") as f:
-        return json.load(f)
+    with open(DB_FILE, "r", encoding="utf-8") as f:
+        try:
+            data = json.load(f)
+        except json.JSONDecodeError:
+            return {"pending": [], "approved": []}
+    data.setdefault("pending", [])
+    data.setdefault("approved", [])
+    return data
 
 
 def save_data(data):
-    with open(DATA_FILE, "w", encoding="utf-8") as f:
+    with open(DB_FILE, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
 
 
 @app.get("/", response_class=HTMLResponse)
-async def home(request: Request):
+async def home(request: Request, submitted: int = 0):
     data = load_data()
+    success_msg = "✅ লিংকটি অনুমোদনের জন্য জমা হয়েছে!" if submitted else ""
     return templates.TemplateResponse(
         request=request,
         name="index.html",
-        context={"approved": data.get("approved", [])},
+        context={
+            "videos": data.get("approved", []),
+            "success": success_msg,
+        },
     )
 
 
 @app.post("/submit")
-async def submit_link(request: Request, url: str = Form(...)):
-    url = url.strip()
-    data = load_data()
-    if url:
-        data["pending"].append({"url": url})
+async def submit_link(
+    request: Request,
+    link: str = Form(...),
+    note: str = Form(""),
+):
+    clean_link = link.strip()
+    clean_note = note.strip()
+    if clean_link:
+        data = load_data()
+        data["pending"].append({
+            "url": clean_link,
+            "note": clean_note,
+            "submitted_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        })
         save_data(data)
-    return RedirectResponse(url="/", status_code=303)
+    return RedirectResponse(url="/?submitted=1", status_code=303)
 
 
 @app.get("/admin", response_class=HTMLResponse)
@@ -76,7 +96,8 @@ async def approve_video(index: int = Form(...), password: str = Form(...)):
     pending = data.get("pending", [])
     if 0 <= index < len(pending):
         item = pending.pop(index)
-        url = item["url"]
+        url = item.get("url", "")
+        note = item.get("note", "")
 
         ydl_opts = {
             "format": "best[ext=mp4]/best",
@@ -84,22 +105,33 @@ async def approve_video(index: int = Form(...), password: str = Form(...)):
             "noplaylist": True,
             "quiet": True,
         }
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=True)
-            file_path = ydl.prepare_filename(info)
-            title = info.get("title", "Video")
+        title = note or "Video"
+        file_path = None
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(url, download=True)
+                file_path = ydl.prepare_filename(info)
+                title = info.get("title") or title
+        except Exception:
+            file_path = None
 
-        if BOT_TOKEN and CHANNEL_ID and os.path.exists(file_path):
+        if BOT_TOKEN and CHANNEL_ID and file_path and os.path.exists(file_path):
+            caption = title if not note else f"{title}\n📝 {note}"
             with open(file_path, "rb") as vid:
                 requests.post(
                     f"https://api.telegram.org/bot{BOT_TOKEN}/sendVideo",
-                    data={"chat_id": CHANNEL_ID, "caption": title[:1000]},
+                    data={"chat_id": CHANNEL_ID, "caption": caption[:1000]},
                     files={"video": vid},
-                    timeout=120,
+                    timeout=180,
                 )
             os.remove(file_path)
 
-        data.setdefault("approved", []).append({"url": url, "title": title})
+        data.setdefault("approved", []).append({
+            "url": url,
+            "title": title,
+            "note": note,
+            "saved_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        })
         save_data(data)
 
     return RedirectResponse(url=f"/admin?password={password}", status_code=303)
